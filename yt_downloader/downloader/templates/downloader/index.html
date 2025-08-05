@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Downloader</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 min-h-screen flex items-center justify-center px-4">
+    <div class="bg-white shadow-xl rounded-2xl w-full max-w-lg p-6">
+        <!-- Header -->
+        <div class="text-center mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">🎥 YouTube Downloader</h1>
+            <p class="text-sm text-gray-500">Download videos in your preferred format instantly</p>
+        </div>
+
+        <!-- Input Section -->
+        <div class="mb-4">
+            <label for="videoUrl" class="block text-sm font-medium mb-1 text-gray-700">YouTube Video URL</label>
+            <input type="text" id="videoUrl" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="https://www.youtube.com/watch?v=xyz">
+        </div>
+
+        <button id="fetchBtn" class="w-full bg-indigo-600 text-white px-4 py-3 rounded-lg font-semibold hover:bg-indigo-700 transition">Fetch Video Info</button>
+
+        <!-- Video Info Section -->
+        <div id="videoInfo" class="hidden mt-6 border-t pt-4">
+            <div class="flex items-center gap-4">
+                <img id="thumbnail" class="rounded-lg w-32 h-20 object-cover">
+                <div>
+                    <h2 id="title" class="text-lg font-semibold text-gray-800"></h2>
+                    <p id="duration" class="text-sm text-gray-500"></p>
+                </div>
+            </div>
+
+            <label class="block text-sm mt-4 mb-1 text-gray-700">Choose Format:</label>
+            <select id="formatSelect" class="w-full p-3 border rounded-lg mb-4 bg-gray-50"></select>
+
+            <button id="downloadBtn" class="w-full bg-green-600 text-white px-4 py-3 rounded-lg font-semibold hover:bg-green-700 transition">⬇ Download</button>
+        </div>
+
+        <!-- Progress Bar -->
+        <div id="progressBarContainer" class="hidden mt-6">
+            <div class="bg-gray-200 rounded-full h-3">
+                <div id="progressBar" class="bg-green-500 h-3 rounded-full w-0"></div>
+            </div>
+            <p id="progressText" class="text-center text-sm text-gray-600 mt-1">Preparing download...</p>
+        </div>
+
+        <!-- Status -->
+        <div id="status" class="mt-4 text-center text-sm text-gray-600"></div>
+    </div>
+
+    <script>
+        const fetchBtn = document.getElementById('fetchBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const videoInfo = document.getElementById('videoInfo');
+        const statusDiv = document.getElementById('status');
+        const progressBarContainer = document.getElementById('progressBarContainer');
+        const progressBar = document.getElementById('progressBar');
+        const progressText = document.getElementById('progressText');
+
+        fetchBtn.addEventListener('click', async () => {
+            const url = document.getElementById('videoUrl').value;
+            if (!url) return alert("Please enter a YouTube URL");
+
+            statusDiv.textContent = "Fetching video info...";
+            try {
+                const response = await fetch('/api/fetch-info/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    document.getElementById('thumbnail').src = data.data.thumbnail;
+                    document.getElementById('title').textContent = data.data.title;
+
+                    const select = document.getElementById('formatSelect');
+                    select.innerHTML = "";
+                    data.data.formats.forEach(f => {
+                        const option = document.createElement('option');
+                        option.value = f.format_id;
+                        option.textContent = `${f.ext.toUpperCase()} - ${f.resolution} (${(f.filesize / 1024 / 1024).toFixed(2)} MB)`;
+                        select.appendChild(option);
+                    });
+
+                    videoInfo.classList.remove('hidden');
+                    statusDiv.textContent = "";
+                } else {
+                    statusDiv.textContent = data.message;
+                }
+            } catch (error) {
+                statusDiv.textContent = "Error fetching video info.";
+            }
+        });
+
+        downloadBtn.addEventListener('click', async () => {
+            const url = document.getElementById('videoUrl').value;
+            const formatId = document.getElementById('formatSelect').value;
+
+            if (!formatId) return alert("Please select a format");
+
+            progressBarContainer.classList.remove('hidden');
+            progressBar.style.width = "0%";
+            progressText.textContent = "Starting download...";
+
+            try {
+                const response = await fetch('/api/download/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, format_id: formatId })
+                });
+
+                if (response.ok) {
+                    let received = 0;
+                    const reader = response.body.getReader();
+                    const contentLength = +response.headers.get("Content-Length");
+                    const chunks = [];
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        chunks.push(value);
+                        received += value.length;
+                        progressBar.style.width = `${(received / contentLength * 100).toFixed(0)}%`;
+                        progressText.textContent = `Downloading... ${(received / 1024 / 1024).toFixed(2)} MB`;
+                    }
+
+                    const blob = new Blob(chunks);
+                    const a = document.createElement('a');
+                    a.href = window.URL.createObjectURL(blob);
+                    a.download = "video";
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+
+                    progressText.textContent = "✅ Download complete!";
+                } else {
+                    const errorData = await response.json();
+                    statusDiv.textContent = errorData.message;
+                }
+            } catch (error) {
+                statusDiv.textContent = "Error downloading video.";
+            }
+        });
+    </script>
+</body>
+</html>
